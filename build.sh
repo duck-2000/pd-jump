@@ -2,23 +2,30 @@
 # =============================================================================
 # pd-jump — PandaStack 通用跳板
 # =============================================================================
-# 使用方式：
-#   在 profile 的 target.env 设置：
-#     PD_BUILD_CMD: "git clone https://<token>@github.com/you/private-repo.git /tmp/app && bash /tmp/app/build.sh"
+# （平台 env 不在构建期直接可用，但会被写入 /opt/pandastack/app.env；
+#   PD_BUILD_CMD 用 base64 编码避免 shell 转义，构建脚本 source 后解码执行。）
 #
-# 跳板本身是 public，PandaStack GitHub App 可直接 clone；
-# 真正的私有仓库通过 PD_BUILD_CMD（env secret）clone，不在 repo 暴露凭据。
+# Profile 用法：
+#   target.env:
+#     PD_BUILD_CMD_B64: "<base64-of-clone-and-build-cmd>"
 # =============================================================================
 set -e
 
-echo "[pd-jump] executing PD_BUILD_CMD..."
-echo "[pd-jump] cmd: ${PD_BUILD_CMD:0:80}..."
-
-if [ -z "$PD_BUILD_CMD" ]; then
-  echo "[pd-jump] ERROR: PD_BUILD_CMD not set"
-  exit 1
+# 从平台注入的 app.env 中读取 env 变量
+if [ -f /opt/pandastack/app.env ]; then
+  set -a; source /opt/pandastack/app.env; set +a
 fi
 
-eval "$PD_BUILD_CMD"
+if [ -n "$PD_BUILD_CMD_B64" ]; then
+  CMD=$(echo "$PD_BUILD_CMD_B64" | base64 -d 2>/dev/null)
+  echo "[pd-jump] decoded PD_BUILD_CMD: ${CMD:0:80}..."
+  eval "$CMD"
+elif [ -n "$PD_BUILD_CMD" ]; then
+  echo "[pd-jump] PD_BUILD_CMD: ${PD_BUILD_CMD:0:80}..."
+  eval "$PD_BUILD_CMD"
+else
+  echo "[pd-jump] ERROR: PD_BUILD_CMD(_B64) not set"
+  exit 1
+fi
 
 echo "[pd-jump] done"
